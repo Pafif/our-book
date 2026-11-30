@@ -373,6 +373,7 @@ form{display:flex;flex-direction:column;gap:14px;padding:22px}
 form h2{font-size:26px}
 .f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--ink-soft)}
 .f[hidden]{display:none}
+.f.pair{flex-direction:row;gap:10px}.f.pair>.f{flex:1;min-width:0}
 .f input,.f textarea{background:var(--night);border:1px solid var(--line);border-radius:6px;padding:9px 10px;color:var(--ink);font-size:16px;width:100%}
 .f textarea{min-height:96px;resize:vertical}
 .f input[type=file]{padding:7px;font-size:14px}
@@ -480,8 +481,8 @@ form h2{font-size:21px}
     <label class="f" data-f="b">Her name<input id="f-b" maxlength="30"></label>
     <label class="f" data-f="since">The day it began<input id="f-since" type="date"></label>
     <label class="f" data-f="title"><span id="l-title">Title</span><input id="f-title" maxlength="90"></label>
-    <label class="f" data-f="date">Date<input id="f-date" type="date"></label>
-    <label class="f" data-f="time">Time (optional)<input id="f-time" type="time"></label>
+    <div class="f pair" data-f="date"><label class="f" data-f="date"><span id="l-date">Date</span><input id="f-date" type="date"></label><label class="f" data-f="end">To (optional)<input id="f-end" type="date"></label></div>
+    <div class="f pair" data-f="time"><label class="f" data-f="time">From (optional)<input id="f-time" type="time"></label><label class="f" data-f="time">To (optional)<input id="f-until" type="time"></label></div>
     <fieldset class="f seg" data-f="repeat"><legend>Happens</legend>
       <label><input type="radio" name="f-repeat" id="f-rep-once" value="once" checked><span>Once</span></label>
       <label><input type="radio" name="f-repeat" id="f-rep-yearly" value="yearly"><span>Every year</span></label>
@@ -1115,12 +1116,18 @@ function occurrences(from, to){
   for (const i of items){
     if (i.kind === 'event'){
       const d0 = parseDay(i.date); if (!d0) continue;
+      /* a plan can run over several days: it shows on each of them, and counts if any of them is in range */
+      const len = i.end && parseDay(i.end) ? Math.max(0, Math.round((parseDay(i.end) - d0)/864e5)) : 0;
+      const one = (d, type) => {
+        const e = len ? ymd(addDays(parseDay(d), len)) : '';
+        if (d <= T && (e || d) >= F) out.push({date: d, end: e, title: str(i.title), time: str(i.time), until: str(i.until), type, item: i});
+      };
       if (i.repeat === 'yearly'){
-        for (let y = from.getFullYear(); y <= to.getFullYear(); y++){
+        for (let y = from.getFullYear() - (len ? 1 : 0); y <= to.getFullYear(); y++){
           const d = ymd(new Date(y, d0.getMonth(), Math.min(d0.getDate(), new Date(y, d0.getMonth() + 1, 0).getDate())));
-          if (inRange(d) && d >= i.date) out.push({date: d, title: str(i.title), time: str(i.time), type: 'yearly', item: i});
+          if (d >= i.date) one(d, 'yearly');
         }
-      } else if (inRange(i.date)) out.push({date: i.date, title: str(i.title), time: str(i.time), type: 'plan', item: i});
+      } else one(i.date, 'plan');
     } else if (i.kind === 'milestone' && i.date && inRange(i.date)) out.push({date: i.date, title: str(i.title), time: '', type: 'milestone', item: i});
   }
   const since = parseDay(settings.since);
@@ -1140,8 +1147,18 @@ function occurrences(from, to){
   return out.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99'));
 }
 const TYPE_NAME = {plan:'plan', yearly:'every year', milestone:'milestone', anniv:'anniversary'};
+/* 16. – 18. október 2026, 30. september – 2. október 2026, or both dates in full across a new year */
+function fmtRange(a, b){
+  if (!b || b === a) return fmtDay(a);
+  const x = parseDay(a), y = parseDay(b);
+  if (!x || !y) return fmtDay(a);
+  if (x.getFullYear() !== y.getFullYear()) return fmtDay(a) + ' – ' + fmtDay(b);
+  if (x.getMonth() === y.getMonth()) return x.getDate() + '. – ' + fmtDay(b);
+  return fmtDay(a).replace(/ \d{4}$/, '') + ' – ' + fmtDay(b);
+}
+function fmtTimes(o){ return o.time && o.until ? o.time + ' – ' + o.until : o.time || (o.until ? 'until ' + o.until : ''); }
 function occRow(o, showDate){
-  const when = [showDate ? fmtDay(o.date) : '', o.time].filter(Boolean).join(' · ');
+  const when = [showDate || o.end ? fmtRange(o.date, o.end) : '', fmtTimes(o)].filter(Boolean).join(' · ');
   return h('li', {class: 'occ ' + o.type},
     h('span', {class:'dot', 'aria-hidden':'true'}),
     h('div', {class:'txt'}, h('strong', {text: o.title}), h('small', {text: [when, TYPE_NAME[o.type]].filter(Boolean).join(' · ')}),
@@ -1157,7 +1174,9 @@ function drawMonth(el){
     const m0 = calMonth, m1 = new Date(m0.getFullYear(), m0.getMonth() + 1, 0);
     const lead = (m0.getDay() + 6) % 7, start = addDays(m0, -lead), cells = Math.ceil((lead + m1.getDate())/7)*7;
     const occ = occurrences(start, addDays(start, cells - 1)), byDay = {};
-    occ.forEach(o => (byDay[o.date] = byDay[o.date] || []).push(o));
+    occ.forEach(o => {
+      for (let d = parseDay(o.date), e = o.end || o.date; ymd(d) <= e; d = addDays(d, 1)) (byDay[ymd(d)] = byDay[ymd(d)] || []).push(o);
+    });
     let mname = ''; try { mname = m0.toLocaleDateString('sk-SK', {month:'long'}); } catch {}
     const shift = n => { calMonth = new Date(m0.getFullYear(), m0.getMonth() + n, 1); calDay = null; paint(); };
     const grid = h('div', {class:'grid', role:'grid'});
@@ -1195,7 +1214,7 @@ function drawUpcoming(el){
   for (const o of list){
     const days = Math.round((parseDay(o.date) - now)/864e5);
     const row = occRow(o, true);
-    row.prepend(h('span', {class:'when', text: days === 0 ? 'today' : days === 1 ? 'tomorrow' : days < 7 ? 'in ' + days + ' days' : days < 60 ? 'in ' + Math.round(days/7) + ' wk' : 'in ' + Math.round(days/30.4) + ' mo'}));
+    row.prepend(h('span', {class:'when', text: days < 0 ? 'on now' : days === 0 ? 'today' : days === 1 ? 'tomorrow' : days < 7 ? 'in ' + days + ' days' : days < 60 ? 'in ' + Math.round(days/7) + ' wk' : 'in ' + Math.round(days/30.4) + ' mo'}));
     ul.append(row);
     if (ul.children.length >= 14) break;
   }
@@ -1625,7 +1644,7 @@ const FIELDS = {
   place:     {title:'A place',        show:['title','date','text'],         lt:'Where', lx:'A line about it'},
   wish:      {title:'A wish',         show:['title'],                       lt:'Something to do together someday'},
   watch:     {title:'Something to watch', show:['title','text','from'],     lt:'Film or series', lx:'A note, like where to watch it (optional)', lf:'Picked by (optional)'},
-  event:     {title:'A plan',         show:['title','date','time','repeat','text'], lt:'What', lx:'A note (optional)'},
+  event:     {title:'A plan',         show:['title','date','end','time','repeat','text'], ld:'From', lt:'What', lx:'A note (optional)'},
 };
 function openForm(kind, item, preset){
   formKind = kind; editing = item || null; delArmed = false;
@@ -1635,6 +1654,7 @@ function openForm(kind, item, preset){
   form.querySelectorAll('.f').forEach(l => l.hidden = !F.show.includes(l.dataset.f));
   $('l-title').textContent = F.lt || 'Title'; $('l-text').textContent = F.lx || 'Text';
   $('l-from').textContent = F.lf || 'From';
+  $('l-date').textContent = F.ld || 'Date';
   $('f-photo').multiple = !item && kind === 'photo';
   $('f-photo').accept = kind === 'photo' ? 'image/*,video/*' : 'image/*';
   $('l-photo').textContent = item && item.photo ? (item.video ? 'Video' : (F.lp || 'Photo')) + ' (leave empty to keep the current one)'
@@ -1648,7 +1668,8 @@ function openForm(kind, item, preset){
     $('f-from').value = item ? str(item.from) : ''; $('f-date').value = item ? str(item.date) : today();
     const lay = item && PER_PAGE[item.size] ? item.size : 'auto';
     $('f-lay-' + lay).checked = true;
-    $('f-time').value = item ? str(item.time) : '';
+    $('f-time').value = item ? str(item.time) : ''; $('f-until').value = item ? str(item.until) : '';
+    $('f-end').value = item ? str(item.end) : '';
     $('f-rep-' + (item && item.repeat === 'yearly' ? 'yearly' : 'once')).checked = true;
     if (!item && preset && preset.date) $('f-date').value = preset.date;
   }
@@ -1669,6 +1690,8 @@ form.addEventListener('submit', async ev => {
     if (F.show.includes('title') && formKind !== 'photo' && !v('f-title')) msg = 'Give it a few words first.';
     if (formKind === 'note' && !v('f-text')) msg = 'Write the note first.';
     if (formKind === 'event' && !parseDay(v('f-date'))) msg = 'Choose a date first.';
+    else if (formKind === 'event' && v('f-end') && v('f-end') < v('f-date')) msg = 'The end date is before the start date.';
+    else if (formKind === 'event' && v('f-time') && v('f-until') && v('f-until') < v('f-time') && !(v('f-end') > v('f-date'))) msg = 'The end time is before the start time.';
     if (formKind === 'photo' && !file && !(editing && editing.photo)) msg = 'Choose a photo or video first.';
   }
   if (msg){ $('err').textContent = msg; return; }
@@ -1692,7 +1715,8 @@ form.addEventListener('submit', async ev => {
       if (F.show.includes('text')) data.text = v('f-text');
       if (F.show.includes('date')) data.date = v('f-date');
       if (F.show.includes('from')) data.from = v('f-from');
-      if (F.show.includes('time')) data.time = v('f-time');
+      if (F.show.includes('time')){ data.time = v('f-time'); data.until = v('f-until'); }
+      if (F.show.includes('end')) data.end = v('f-end') > v('f-date') ? v('f-end') : '';
       if (F.show.includes('repeat')){ const c = form.querySelector('input[name="f-repeat"]:checked'); data.repeat = c && c.value === 'yearly' ? 'yearly' : 'once'; }
       if (formKind === 'wish' || formKind === 'watch') data.done = !!(editing && editing.done);
       if (F.show.includes('layout')){ const c = form.querySelector('input[name="f-layout"]:checked'); data.size = c ? c.value : 'auto'; }
