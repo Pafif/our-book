@@ -243,6 +243,12 @@ h1,h2,h3{font-family:var(--display);font-size-adjust:none;font-weight:400;margin
 .shot{margin:0;padding:9px 9px 6px;display:flex;flex-direction:column;gap:4px}
 .slot:nth-child(odd) .shot{transform:rotate(-1.6deg)}.slot:nth-child(even) .shot{transform:rotate(1.3deg)}.book:not(.nohover) .shots .shot:hover,.book:not(.nohover) .notes .note:hover{transform:rotate(0) translateY(-6px) scale(1.035);box-shadow:0 22px 40px rgba(0,0,0,.6),0 0 46px rgba(var(--rose-rgb),.35);z-index:2}
 .ph{flex:none;width:240px;height:180px;background:#d9c3b6;display:flex;align-items:center;justify-content:center;color:#7d5f5c;font-style:italic;font-size:14px;overflow:hidden}
+.ph.vid{position:relative}
+.ph .play{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;pointer-events:none;
+  background:rgba(20,6,10,.55);border:2px solid rgba(248,236,226,.9);box-shadow:0 4px 18px rgba(0,0,0,.45);backdrop-filter:blur(2px)}
+.ph .play::after{content:"";position:absolute;left:21px;top:15px;border-style:solid;border-width:11px 0 11px 17px;border-color:transparent transparent transparent rgba(248,236,226,.95)}
+.ph .dur{position:absolute;right:6px;bottom:6px;padding:1px 7px;border-radius:999px;background:rgba(20,6,10,.6);color:#f8ece2;font:600 11px/1.5 system-ui,sans-serif;font-style:normal;pointer-events:none}
+.shots.n3 .ph .play,.shots.n4 .ph .play{transform:scale(.8)}
 .ph img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in;transition:transform .8s cubic-bezier(.2,.7,.2,1)}.book:not(.nohover) .shot:hover .ph img{transform:scale(1.04)}
 .thumb img{cursor:zoom-in}
 .ph.missing img{display:none}.ph.missing::after{content:"This photo can't be shown here"}
@@ -389,6 +395,8 @@ form h2{font-size:26px}
 #viewer figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:10px;max-width:100%;animation:vrise .35s cubic-bezier(.2,.7,.2,1)}
 @keyframes vrise{from{transform:scale(.94);opacity:0}}
 #v-img{display:block;max-width:min(94vw,1600px);max-height:calc(100vh - 130px);max-height:calc(100dvh - 130px);object-fit:contain;border:8px solid var(--paper);border-bottom-width:8px;box-shadow:0 30px 80px rgba(0,0,0,.8),0 0 60px rgba(var(--rose-rgb),.25);background:var(--paper)}
+#v-vid{display:block;max-width:min(94vw,1600px);max-height:calc(100vh - 130px);max-height:calc(100dvh - 130px);border:8px solid var(--paper);background:#000;box-shadow:0 30px 80px rgba(0,0,0,.8),0 0 60px rgba(var(--rose-rgb),.25);cursor:auto}
+#v-vid[hidden],#v-img[hidden]{display:none}
 #viewer figcaption{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;justify-content:center;text-align:center;max-width:min(94vw,900px)}
 #v-cap{font-family:var(--hand);font-size-adjust:none;font-size:30px;line-height:1.15;color:var(--ink);overflow-wrap:anywhere}
 #v-meta{font-size:15px;color:var(--ink-soft)}
@@ -462,7 +470,7 @@ form h2{font-size:21px}
     <label class="f" data-f="text"><span id="l-text">What happened</span><textarea id="f-text" maxlength="1200"></textarea></label>
     <label class="f" data-f="from"><span id="l-from">From</span><input id="f-from" maxlength="30" list="who"></label>
     <datalist id="who"></datalist>
-    <label class="f" data-f="photo"><span id="l-photo">Photo</span><input id="f-photo" type="file" accept="image/*"></label>
+    <label class="f" data-f="photo"><span id="l-photo">Photo</span><input id="f-photo" type="file" accept="image/*,video/*"></label>
     <fieldset class="f seg" data-f="layout"><legend>On the page</legend>
       <label><input type="radio" name="f-layout" id="f-lay-auto" value="auto" checked><span>Automatic</span></label>
       <label><input type="radio" name="f-layout" id="f-lay-full" value="full"><span>Full page</span></label>
@@ -480,7 +488,7 @@ form h2{font-size:21px}
 </dialog>
 <div id="toast" role="alert"></div>
 <div id="viewer" hidden role="dialog" aria-modal="true" aria-label="Photo">
-  <figure><img id="v-img" alt=""><figcaption><span id="v-cap"></span><span id="v-meta"></span></figcaption></figure>
+  <figure><img id="v-img" alt=""><video id="v-vid" hidden controls playsinline preload="auto"></video><figcaption><span id="v-cap"></span><span id="v-meta"></span></figcaption></figure>
   <button class="arrow" type="button" id="v-close" aria-label="Close photo">&#215;</button>
 </div>
 <div id="gate" hidden>
@@ -647,8 +655,15 @@ function photoBox(item, cls){
     else photoUrl(p.path).then(u => { img.src = u; }, () => box.classList.add('missing'));
   } else box.classList.add('missing');
   box.append(img);
+  if (item.video){
+    box.classList.add('vid');
+    box.append(h('span', {class:'play', 'aria-hidden':'true'}));
+    if (item.video.dur) box.append(h('span', {class:'dur', text: clock(item.video.dur)}));
+    img.alt = (str(item.title) || 'Video') + ' (video)';
+  }
   return box;
 }
+function clock(sec){ sec = Math.round(sec); return Math.floor(sec/60) + ':' + String(sec % 60).padStart(2, '0'); }
 /* size every photo frame on the visible pages to its photo's shape and the room its slot has */
 function fitShots(){
   spread.querySelectorAll('.slot').forEach(slot => {
@@ -694,6 +709,97 @@ async function storePhoto(id, file){
   urlCache.set(path, Promise.resolve(local)); urlReady.set(path, local);
   return {path, w, h};
 }
+/* Videos are made smaller on the phone before they go up: at most 1280 px on the long side and a bitrate
+   that keeps them under the 50 MB a file may have. The video plays through once, out of sight and without sound
+   from the speaker, while it is re-recorded, so this takes about as long as the clip. */
+const VIDEO_TYPES = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4',
+  'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+function isVideo(file){ return /^video\//.test(file.type) || /\.(mp4|mov|m4v|webm|3gp|mkv)$/i.test(file.name); }
+async function shrinkVideo(file, onProgress){
+  if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) throw new Error("This browser can't prepare videos. Try Chrome.");
+  const mime = VIDEO_TYPES.find(t => MediaRecorder.isTypeSupported(t));
+  if (!mime) throw new Error("This browser can't prepare videos. Try Chrome.");
+  const url = URL.createObjectURL(file);
+  const v = document.createElement('video');
+  v.playsInline = true; v.preload = 'auto'; v.src = url;
+  v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+  document.body.append(v);
+  let ac = null, rec = null, onVis = null;
+  const once = (ev) => new Promise((res, rej) => {
+    const ok = () => { v.removeEventListener('error', bad); res(); }, bad = () => { v.removeEventListener(ev, ok); rej(new Error("This browser can't read that video. Try an MP4.")); };
+    v.addEventListener(ev, ok, {once:true}); v.addEventListener('error', bad, {once:true});
+  });
+  try {
+    await once('loadeddata');
+    const dur = v.duration;
+    if (!isFinite(dur) || dur <= 0) throw new Error("This browser can't read that video. Try an MP4.");
+    if (dur > 600) throw new Error('That video is longer than 10 minutes. Trim it first, then add it.');
+    const sc = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+    const W = Math.max(2, Math.round(v.videoWidth*sc/2)*2), H = Math.max(2, Math.round(v.videoHeight*sc/2)*2);
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    // the cover picture: a frame just after the start
+    v.currentTime = Math.min(.4, dur/2); await once('seeked');
+    ctx.drawImage(v, 0, 0, W, H);
+    const poster = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('The video could not be prepared.')), 'image/jpeg', .86));
+    v.currentTime = 0; await once('seeked');
+    // picture from the canvas, sound routed away from the speaker into the recording
+    const tracks = c.captureStream(30).getVideoTracks();
+    try {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      const dst = ac.createMediaStreamDestination();
+      ac.createMediaElementSource(v).connect(dst);
+      tracks.push(...dst.stream.getAudioTracks());
+      if (ac.state === 'suspended') await ac.resume();
+    } catch { v.muted = true; }
+    const vbr = Math.round(Math.max(450e3, Math.min(2.5e6, 44e6*8/dur - 128e3)));
+    rec = new MediaRecorder(new MediaStream(tracks), {mimeType: mime, videoBitsPerSecond: vbr, audioBitsPerSecond: 96e3});
+    const parts = [];
+    rec.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
+    const stopped = new Promise(res => { rec.onstop = res; });
+    const draw = () => { ctx.drawImage(v, 0, 0, W, H); onProgress && onProgress(Math.min(1, v.currentTime/dur)); };
+    if (v.requestVideoFrameCallback){ const cb = () => { draw(); if (!v.ended) v.requestVideoFrameCallback(cb); }; v.requestVideoFrameCallback(cb); }
+    else { const loop = () => { draw(); if (!v.ended) requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+    // if the app goes to the background, wait for it instead of recording frozen frames
+    onVis = () => {
+      if (document.hidden){ if (rec.state === 'recording'){ v.pause(); rec.pause(); } }
+      else if (rec.state === 'paused'){ rec.resume(); v.play().catch(() => {}); }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    draw();
+    rec.start(1000);
+    try { await v.play(); }
+    catch { v.muted = true; await v.play(); }
+    await new Promise(res => v.addEventListener('ended', res, {once:true}));
+    draw();
+    await new Promise(r => setTimeout(r, 120));
+    rec.stop(); await stopped;
+    const blob = new Blob(parts, {type: mime.split(';')[0]});
+    if (blob.size > 49.5e6) throw new Error('That video is too long to fit. Trim it to a few minutes, then add it.');
+    return {blob, poster, w: W, h: H, dur};
+  } finally {
+    if (onVis) document.removeEventListener('visibilitychange', onVis);
+    if (rec && rec.state !== 'inactive') try { rec.stop(); } catch {}
+    if (ac) ac.close().catch(() => {});
+    v.pause(); v.remove(); v.removeAttribute('src'); URL.revokeObjectURL(url);
+  }
+}
+/* stores a photo, or a video with its cover picture; returns what goes into the entry */
+async function storeMedia(id, file, onProgress){
+  if (!isVideo(file)) return {photo: await storePhoto(id, file)};
+  const {blob, poster, w, h, dur} = await shrinkVideo(file, f => onProgress && onProgress('shrink', f));
+  onProgress && onProgress('upload');
+  const stamp = id + '-' + Date.now().toString(36), ext = /webm/.test(blob.type) ? '.webm' : '.mp4';
+  const pPath = stamp + '.jpg', vPath = stamp + ext;
+  let r = await sb.storage.from('photos').upload(pPath, poster, {contentType:'image/jpeg', upsert:false});
+  if (r.error) throw r.error;
+  r = await sb.storage.from('photos').upload(vPath, blob, {contentType: blob.type, upsert:false});
+  if (r.error){ dropPhoto({path: pPath}); throw r.error; }
+  const lp = URL.createObjectURL(poster), lv = URL.createObjectURL(blob);
+  urlCache.set(pPath, Promise.resolve(lp)); urlReady.set(pPath, lp);
+  urlCache.set(vPath, Promise.resolve(lv)); urlReady.set(vPath, lv);
+  return {photo: {path: pPath, w, h}, video: {path: vPath, dur: Math.round(dur*10)/10, type: blob.type}};
+}
 function dropPhoto(p){ if (sb && p && p.path) sb.storage.from('photos').remove([p.path]).catch(() => {}); }
 
 /* ---------- store ---------- */
@@ -709,7 +815,7 @@ const store = {
   async remove(item){
     const {error} = await sb.from('memories').delete().eq('id', item.id);
     if (error) throw error;
-    dropPhoto(item.photo);
+    dropPhoto(item.photo); dropPhoto(item.video);
     upsertLocal(item.id, null); changed();
   },
   async saveSettings(st){
@@ -1414,8 +1520,10 @@ function openForm(kind, item, preset){
   form.querySelectorAll('.f').forEach(l => l.hidden = !F.show.includes(l.dataset.f));
   $('l-title').textContent = F.lt || 'Title'; $('l-text').textContent = F.lx || 'Text';
   $('l-from').textContent = F.lf || 'From';
-  $('f-photo').multiple = !item;
-  $('l-photo').textContent = item && item.photo ? (F.lp || 'Photo') + ' (leave empty to keep the current one)' : 'Photos (you can pick several at once)';
+  $('f-photo').multiple = !item && kind === 'photo';
+  $('f-photo').accept = kind === 'photo' ? 'image/*,video/*' : 'image/*';
+  $('l-photo').textContent = item && item.photo ? (item.video ? 'Video' : (F.lp || 'Photo')) + ' (leave empty to keep the current one)'
+    : kind === 'photo' ? 'Photos or videos (you can pick several at once)' : (F.lp || 'Photo');
   $('del').hidden = !item; $('del').textContent = 'Remove';
   $('who').replaceChildren(...[settings.a, settings.b].map(str).filter(Boolean).map(n => h('option', {value: n})));
   if (kind === 'settings'){
@@ -1446,10 +1554,18 @@ form.addEventListener('submit', async ev => {
     if (F.show.includes('title') && formKind !== 'photo' && !v('f-title')) msg = 'Give it a few words first.';
     if (formKind === 'note' && !v('f-text')) msg = 'Write the note first.';
     if (formKind === 'event' && !parseDay(v('f-date'))) msg = 'Choose a date first.';
-    if (formKind === 'photo' && !file && !(editing && editing.photo)) msg = 'Choose a photo first.';
+    if (formKind === 'photo' && !file && !(editing && editing.photo)) msg = 'Choose a photo or video first.';
   }
   if (msg){ $('err').textContent = msg; return; }
-  $('save').disabled = true; $('save').textContent = files.length > 1 ? 'Saving photo 1 of ' + files.length + '…' : file ? 'Saving photo…' : 'Saving…'; $('err').textContent = '';
+  $('save').disabled = true; $('err').textContent = '';
+  /* what the save button says while each file goes up */
+  const status = (i) => (what, f) => {
+    const of = files.length > 1 ? ' ' + (i + 1) + ' of ' + files.length : '';
+    $('save').textContent = what === 'shrink' ? 'Preparing video' + of + ' · ' + Math.round(f*100) + '%'
+      : what === 'upload' ? 'Uploading video' + of + '…' : 'Saving photo' + of + '…';
+  };
+  $('save').textContent = file ? (isVideo(file) ? 'Preparing video…' : 'Saving photo' + (files.length > 1 ? ' 1 of ' + files.length : '') + '…') : 'Saving…';
+  if (files.some(isVideo)) $('err').textContent = 'Keep the app open while videos are prepared.';
   try {
     if (formKind === 'settings'){
       await store.saveSettings({title: v('f-btitle'), a: v('f-a'), b: v('f-b'), since: v('f-since')});
@@ -1467,25 +1583,27 @@ form.addEventListener('submit', async ev => {
       if (F.show.includes('layout')){ const c = form.querySelector('input[name="f-layout"]:checked'); data.size = c ? c.value : 'auto'; }
       if (F.show.includes('photo')){
         if (file){
-          data.photo = await storePhoto(id, file);
-          if (editing && editing.photo) dropPhoto(editing.photo);
-        } else if (editing && editing.photo) data.photo = editing.photo;
+          if (formKind === 'photo') Object.assign(data, await storeMedia(id, file, status(0)));
+          else data.photo = await storePhoto(id, file);
+          if (editing){ dropPhoto(editing.photo); dropPhoto(editing.video); }
+        } else if (editing && editing.photo){ data.photo = editing.photo; if (editing.video) data.video = editing.video; }
       }
       focusId = id;
       await store.save(id, data);
       if (!editing && formKind === 'photo' && files.length > 1){
         // the rest of a multi-photo pick: same date, layout and caption, kept in order
         for (let i = 1; i < files.length; i++){
-          $('save').textContent = 'Saving photo ' + (i + 1) + ' of ' + files.length + '…';
+          status(i)();
           const nid = store.newId(), more = {...data, created: data.created + i};
-          more.photo = await storePhoto(nid, files[i]);
+          delete more.video;
+          Object.assign(more, await storeMedia(nid, files[i], status(i)));
           await store.save(nid, more);
         }
       }
 
     }
     closeForm();
-  } catch (e){ focusId = null; $('err').textContent = writeFailed(e); }
+  } catch (e){ focusId = null; $('err').textContent = e && /^(This browser|That video|The video)/.test(e.message) ? e.message : writeFailed(e); }
   finally { $('save').disabled = false; $('save').textContent = 'Save'; }
 });
 
@@ -1496,6 +1614,13 @@ function openViewer(item, src){
   if (!src) return;
   viewerFrom = document.activeElement;
   $('v-img').src = src; $('v-img').alt = str(item.title) || 'Photo';
+  const vid = $('v-vid');
+  $('v-img').hidden = !!item.video; vid.hidden = !item.video;
+  if (item.video){
+    vid.poster = src;
+    photoUrl(item.video.path).then(u => { if (viewer.hidden || vid.hidden) return; vid.src = u; vid.play().catch(() => {}); },
+      () => toast("That video couldn't be loaded. Check your connection."));
+  }
   $('v-cap').textContent = str(item.title);
   $('v-meta').textContent = fmtDay(item.date);
   viewer.hidden = false;
@@ -1504,9 +1629,10 @@ function openViewer(item, src){
 function closeViewer(){
   if (viewer.hidden) return;
   viewer.hidden = true; $('v-img').removeAttribute('src');
+  const vid = $('v-vid'); vid.pause(); vid.removeAttribute('src'); vid.removeAttribute('poster'); vid.load(); vid.hidden = true; $('v-img').hidden = false;
   if (viewerFrom && viewerFrom.focus) try { viewerFrom.focus(); } catch {}
 }
-viewer.addEventListener('click', closeViewer);
+viewer.addEventListener('click', e => { if (e.target.closest('#v-vid')) return; closeViewer(); });
 spread.addEventListener('click', e => {
   const img = e.target.closest && e.target.closest('.ph img, .thumb img');
   if (!img || busy || img.closest('.turn, .leaf') || !img.currentSrc) return;
