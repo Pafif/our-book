@@ -417,6 +417,25 @@ form h2{font-size:21px}
 .shot .cap{font-size:25px}
 .note p,.wishes label{font-size:26px;line-height:1.3}
 .cover .names,.ded .names{line-height:1.25}
+/* the Gallery's timeline: a slim bar beside the book, drag or tap it to jump through the album */
+.tl{position:absolute;z-index:3;width:30px;margin-left:-15px;touch-action:none;cursor:pointer;-webkit-user-select:none;user-select:none;opacity:0;transition:opacity .4s}
+.tl.on{opacity:1}
+.tl[hidden]{display:none}
+.tl-track{position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;border-radius:2px;background:linear-gradient(rgba(var(--rose-rgb),.15),rgba(var(--rose-rgb),.45) 12%,rgba(var(--rose-rgb),.45) 88%,rgba(var(--rose-rgb),.15))}
+.tl-tick{position:absolute;left:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:var(--night);border:1px solid rgba(var(--ember-rgb),.7)}
+.tl-tick b{position:absolute;right:14px;top:50%;transform:translateY(-50%);white-space:nowrap;font:600 11px/1 var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--ink);
+  padding:3px 7px;border-radius:999px;background:rgba(12,3,6,.82);box-shadow:0 2px 10px rgba(0,0,0,.5);opacity:0;transition:opacity .25s}
+.tl.drag .tl-tick b{opacity:1}
+@media (hover:hover){.tl:hover .tl-tick b{opacity:1}}
+.tl-tick.hide b{display:none}
+.tl-thumb{position:absolute;left:50%;width:10px;height:28px;margin:-14px 0 0 -5px;border-radius:999px;background:var(--ember);
+  box-shadow:0 0 0 3px rgba(var(--ember-rgb),.18),0 0 14px rgba(var(--ember-rgb),.55);transition:top .45s cubic-bezier(.2,.7,.2,1),transform .2s}
+.tl.drag .tl-thumb{transition:none;transform:scale(1.15)}
+.tl-bubble{position:absolute;right:26px;transform:translateY(-50%);white-space:nowrap;padding:7px 12px;border-radius:12px;background:var(--paper);color:#3a1b22;
+  box-shadow:0 8px 26px rgba(0,0,0,.6);font-size:15px;line-height:1.25;text-align:right;pointer-events:none;opacity:0;transition:opacity .2s}
+.tl-bubble small{display:block;font-size:11px;color:#7a5a60;letter-spacing:.04em}
+.tl.drag .tl-bubble{opacity:1}
+.tl.drag .tl-tick b{opacity:.55}
 @media (max-width:760px){
   .stage{padding:8px 16px}
   .book{width:min(100cqw,480px);height:100cqh;aspect-ratio:auto}
@@ -437,7 +456,8 @@ form h2{font-size:21px}
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
 <header class="top"><span class="brand" id="brand">Our Book</span><div class="acts"><span id="status" role="status">Opening your book…</span><button class="btn small" type="button" id="install" hidden>Install app</button><button class="edit" type="button" id="signout" hidden>Sign out</button></div></header>
-<main class="stage"><div class="book closed" id="book"><div class="board-l" aria-hidden="true"></div><div class="spread" id="spread"></div><div class="glow" aria-hidden="true"></div></div></main>
+<main class="stage"><div class="book closed" id="book"><div class="board-l" aria-hidden="true"></div><div class="spread" id="spread"></div><div class="glow" aria-hidden="true"></div></div>
+<div class="tl" id="tl" hidden role="slider" tabindex="0" aria-label="Gallery timeline" aria-orientation="vertical"><div class="tl-track"></div><div class="tl-marks"></div><div class="tl-thumb"></div><div class="tl-bubble"></div></div></main>
 <nav class="tabs" aria-label="Sections">
   <button class="arrow" id="prev" type="button" aria-label="Previous page">&#8592;</button>
   <a href="#cover" data-s="cover">Cover</a>
@@ -1258,7 +1278,102 @@ function chrome(){
   $('prev').disabled = pos <= 0; $('next').disabled = pos >= pages.length - st;
   $('brand').textContent = str(settings.title).trim() || 'Our Book';
   book.classList.toggle('closed', st === 2 && pos === 0);
+  timeline();
 }
+/* ---------- gallery timeline ---------- */
+const tl = $('tl');
+let tlPages = [], tlKey = '', tlDrag = null;
+const MON = ['jan','feb','mar','apr','máj','jún','júl','aug','sep','okt','nov','dec'];
+/* the Gallery's spreads, each with the date of its first photo */
+function galleryStops(){
+  const st = step(), out = [];
+  pages.forEach((p, i) => {
+    if (p.section !== 'photos' || i % st) return;
+    const ids = [...(p.ids || []), ...((pages[i + 1] && st === 2 && pages[i + 1].ids) || [])];
+    const first = items.find(x => x.id === ids[0]);
+    out.push({i, date: first ? str(first.date) : '', n: ids.length});
+  });
+  return out;
+}
+function timeline(){
+  const st = step();
+  tlPages = galleryStops();
+  const here = tlPages.findIndex(t => t.i === pos);
+  const show = here >= 0 && tlPages.length >= 3;
+  tl.hidden = !show;
+  if (!show){ tl.classList.remove('on'); return; }
+  // sit in the gap just right of the book, as tall as the book
+  const br = book.offsetLeft + book.offsetWidth, room = tl.parentElement.clientWidth - br;
+  tl.style.left = Math.round(br + Math.max(8, Math.min(30, room/2))) + 'px';
+  tl.style.top = (book.offsetTop + 26) + 'px'; tl.style.height = Math.max(80, book.offsetHeight - 52) + 'px';
+  const key = tlPages.map(t => t.i + t.date).join() + '|' + tl.style.height;
+  if (key !== tlKey){
+    tlKey = key;
+    const H = book.offsetHeight - 52, last = tlPages.length - 1, marks = [];
+    let prevM = '', prevY = '', lastAt = -99;
+    tlPages.forEach((t, k) => {
+      const m = t.date.slice(0, 7);
+      if (!m || m === prevM) return;
+      const y = m.slice(0, 4), top = k/last*H;
+      const tick = h('div', {class:'tl-tick', style:'top:' + (k/last*100) + '%'}, h('b', {text: MON[+m.slice(5, 7) - 1] + (y !== prevY ? ' ' + y : '')}));
+      if (top - lastAt < 22) tick.classList.add('hide'); else lastAt = top;
+      if (!tick.classList.contains('hide')) prevY = y;
+      prevM = m; marks.push(tick);
+    });
+    tl.querySelector('.tl-marks').replaceChildren(...marks);
+  }
+  if (!tlDrag) placeThumb(here);
+  tl.setAttribute('aria-valuemin', '1'); tl.setAttribute('aria-valuemax', String(tlPages.length));
+  tl.setAttribute('aria-valuenow', String(here + 1)); tl.setAttribute('aria-valuetext', fmtDay(tlPages[here].date) || 'page ' + (here + 1));
+  requestAnimationFrame(() => tl.classList.add('on'));
+}
+function placeThumb(k){
+  const f = tlPages.length > 1 ? k/(tlPages.length - 1) : 0;
+  tl.querySelector('.tl-thumb').style.top = (f*100) + '%';
+  const t = tlPages[k], b = tl.querySelector('.tl-bubble');
+  b.style.top = (f*100) + '%';
+  if (t) b.replaceChildren(document.createTextNode(fmtDay(t.date) || 'no date'), h('small', {text: (k + 1) + ' of ' + tlPages.length}));
+}
+function tlAt(y){
+  const r = tl.getBoundingClientRect(), f = Math.min(1, Math.max(0, (y - r.top)/r.height));
+  return Math.round(f*(tlPages.length - 1));
+}
+/* jump without turning, so dragging feels like flicking through the album */
+function tlShow(k){
+  const t = tlPages[k];
+  if (!t || busy || t.i === pos) return;
+  pos = t.i; render();
+}
+tl.addEventListener('pointerdown', e => {
+  if (busy || !tlPages.length) return;
+  e.preventDefault();
+  tl.setPointerCapture(e.pointerId);
+  tlDrag = {y: e.clientY, moved: false, k: tlAt(e.clientY)};
+});
+tl.addEventListener('pointermove', e => {
+  if (!tlDrag) return;
+  if (!tlDrag.moved && Math.abs(e.clientY - tlDrag.y) < 6) return;
+  if (!tlDrag.moved){ tlDrag.moved = true; tl.classList.add('drag'); }
+  const r = tl.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientY - r.top)/r.height));
+  const k = Math.round(f*(tlPages.length - 1));
+  tl.querySelector('.tl-thumb').style.top = (f*100) + '%';
+  if (k !== tlDrag.k){ tlDrag.k = k; tlShow(k); }
+  placeThumb(k); tl.querySelector('.tl-thumb').style.top = (f*100) + '%';
+});
+const tlEnd = e => {
+  if (!tlDrag) return;
+  const d = tlDrag; tlDrag = null; tl.classList.remove('drag');
+  if (e.type === 'pointerup' && !d.moved){ const t = tlPages[d.k]; if (t) go(t.i); }
+  else { const here = tlPages.findIndex(t => t.i === pos); if (here >= 0) placeThumb(here); }
+};
+tl.addEventListener('pointerup', tlEnd); tl.addEventListener('pointercancel', tlEnd);
+tl.addEventListener('keydown', e => {
+  const here = tlPages.findIndex(t => t.i === pos); if (here < 0) return;
+  const k = {ArrowUp: here - 1, ArrowLeft: here - 1, ArrowDown: here + 1, ArrowRight: here + 1, Home: 0, End: tlPages.length - 1}[e.key];
+  if (k == null) return;
+  e.preventDefault(); e.stopPropagation();
+  const t = tlPages[Math.max(0, Math.min(tlPages.length - 1, k))]; if (t) go(t.i);
+});
 function render(){
   pages = buildPages(); dirty = false;
   const st = step();
